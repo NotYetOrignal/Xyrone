@@ -1,0 +1,6 @@
+{
+  "name": "Xyrone Luxury Perfumes",
+  "description": "Opulent Pakistani haute perfumerie e-commerce featuring Cash on Delivery, instant discount coupons, and master atelier control.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

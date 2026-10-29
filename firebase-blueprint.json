@@ -1,0 +1,91 @@
+{
+  "entities": {
+    "User": {
+      "title": "User Profile & Loyalty Account",
+      "description": "Represents an authenticated customer account with profile details and loyalty point balance.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "description": "Firebase Auth user ID" },
+        "email": { "type": "string", "format": "email", "description": "Customer email address" },
+        "displayName": { "type": "string", "description": "Customer full name", "maxLength": 100 },
+        "photoURL": { "type": "string", "description": "Profile avatar URL", "maxLength": 500 },
+        "phone": { "type": "string", "description": "Pakistani phone number", "maxLength": 20 },
+        "city": { "type": "string", "description": "Customer delivery city in Pakistan", "maxLength": 50 },
+        "address": { "type": "string", "description": "Delivery street address", "maxLength": 250 },
+        "postalCode": { "type": "string", "description": "Postal zip code", "maxLength": 10 },
+        "loyaltyPoints": { "type": "number", "description": "Current redeemable loyalty points balance" },
+        "tier": { "type": "string", "description": "Loyalty tier status", "enum": ["Ambre Noir", "Santal Royal", "Oud Majestueux"] },
+        "lifetimePoints": { "type": "number", "description": "Total cumulative loyalty points earned" },
+        "createdAt": { "type": "string", "description": "Account registration timestamp" },
+        "updatedAt": { "type": "string", "description": "Last profile update timestamp" }
+      },
+      "required": ["uid", "email", "displayName", "loyaltyPoints", "tier", "lifetimePoints"]
+    },
+    "Order": {
+      "title": "Customer Order & Invoice Record",
+      "description": "Details of completed orders with line items, Pakistani delivery destination, and loyalty points calculations.",
+      "type": "object",
+      "properties": {
+        "orderId": { "type": "string", "description": "Reference identifier e.g. XYR-12345", "maxLength": 32 },
+        "userId": { "type": "string", "description": "User ID of order creator or guest id" },
+        "fullName": { "type": "string", "description": "Recipient full name", "maxLength": 100 },
+        "email": { "type": "string", "format": "email", "description": "Order notification email" },
+        "phone": { "type": "string", "description": "Contact phone number", "maxLength": 20 },
+        "city": { "type": "string", "description": "Destination city", "maxLength": 50 },
+        "address": { "type": "string", "description": "Delivery street address", "maxLength": 250 },
+        "postalCode": { "type": "string", "description": "Optional postal code", "maxLength": 10 },
+        "paymentMethod": { "type": "string", "description": "Payment rail", "enum": ["cod", "bank_transfer", "easypaisa_jazzcash"] },
+        "notes": { "type": "string", "description": "Special courier instructions", "maxLength": 300 },
+        "pointsEarned": { "type": "number", "description": "Loyalty points earned from this purchase" },
+        "pointsRedeemed": { "type": "number", "description": "Loyalty points redeemed on this purchase" },
+        "discountFromPoints": { "type": "number", "description": "PKR discount value from points redeemed" },
+        "timestamp": { "type": "string", "description": "Order placement timestamp" }
+      },
+      "required": ["orderId", "userId", "fullName", "email", "phone", "city", "address", "paymentMethod", "timestamp"]
+    },
+    "LoyaltyTransaction": {
+      "title": "Loyalty Point Audit Transaction",
+      "description": "Individual point earn, redeem, or bonus adjustment record.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "description": "Transaction identifier", "maxLength": 64 },
+        "userId": { "type": "string", "description": "User account UID" },
+        "type": { "type": "string", "description": "Transaction category", "enum": ["earn", "redeem", "welcome_bonus"] },
+        "points": { "type": "number", "description": "Number of points added or deducted" },
+        "orderId": { "type": "string", "description": "Associated order ID if applicable", "maxLength": 32 },
+        "description": { "type": "string", "description": "Human readable ledger entry", "maxLength": 200 },
+        "timestamp": { "type": "string", "description": "Transaction timestamp" }
+      },
+      "required": ["id", "userId", "type", "points", "description", "timestamp"]
+    },
+    "Admin": {
+      "title": "Master Admin Access Record",
+      "description": "Authorized administrator document allowing elevated store control.",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string", "format": "email", "description": "Admin email address" },
+        "role": { "type": "string", "description": "Role level", "enum": ["master_admin"] },
+        "createdAt": { "type": "string", "description": "Assignment timestamp" }
+      },
+      "required": ["email", "role"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/User" },
+      "description": "Stores user profiles and real-time loyalty point balances."
+    },
+    "/users/{userId}/loyaltyTransactions/{transactionId}": {
+      "schema": { "$ref": "#/entities/LoyaltyTransaction" },
+      "description": "Ledger of point earn and redemption transactions for the user."
+    },
+    "/orders/{orderId}": {
+      "schema": { "$ref": "#/entities/Order" },
+      "description": "Archived customer purchase orders and invoices accessible by the buyer and master admin."
+    },
+    "/admins/{adminId}": {
+      "schema": { "$ref": "#/entities/Admin" },
+      "description": "Master administrative authorization registry."
+    }
+  }
+}
