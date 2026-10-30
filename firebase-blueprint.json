@@ -36,6 +36,7 @@
         "postalCode": { "type": "string", "description": "Optional postal code", "maxLength": 10 },
         "paymentMethod": { "type": "string", "description": "Payment rail", "enum": ["cod", "bank_transfer", "easypaisa_jazzcash"] },
         "notes": { "type": "string", "description": "Special courier instructions", "maxLength": 300 },
+        "status": { "type": "string", "description": "Order fulfillment status", "enum": ["pending", "confirmed", "dispatched", "delivered", "cancelled"] },
         "pointsEarned": { "type": "number", "description": "Loyalty points earned from this purchase" },
         "pointsRedeemed": { "type": "number", "description": "Loyalty points redeemed on this purchase" },
         "discountFromPoints": { "type": "number", "description": "PKR discount value from points redeemed" },
@@ -45,12 +46,13 @@
     },
     "LoyaltyTransaction": {
       "title": "Loyalty Point Audit Transaction",
-      "description": "Individual point earn, redeem, or bonus adjustment record.",
+      "description": "Individual point earn, redeem, bonus adjustment, or cancellation reversal record.",
       "type": "object",
       "properties": {
         "id": { "type": "string", "description": "Transaction identifier", "maxLength": 64 },
         "userId": { "type": "string", "description": "User account UID" },
-        "type": { "type": "string", "description": "Transaction category", "enum": ["earn", "redeem", "welcome_bonus"] },
+        "type": { "type": "string", "description": "Transaction category", "enum": ["earn", "redeem", "welcome_bonus", "reversal"] },
+        "status": { "type": "string", "description": "Lifecycle status", "enum": ["pending", "confirmed", "cancelled"] },
         "points": { "type": "number", "description": "Number of points added or deducted" },
         "orderId": { "type": "string", "description": "Associated order ID if applicable", "maxLength": 32 },
         "description": { "type": "string", "description": "Human readable ledger entry", "maxLength": 200 },

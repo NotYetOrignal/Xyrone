@@ -50,7 +50,8 @@ service cloud.firestore {
         request.resource.data.userId == request.auth.uid ||
         request.resource.data.userId == 'guest'
       );
-      allow update, delete: if isAdmin();
+      allow update: if (isSignedIn() && resource.data.userId == request.auth.uid && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status'])) || isAdmin();
+      allow delete: if isAdmin();
     }
 
     // Admins registry

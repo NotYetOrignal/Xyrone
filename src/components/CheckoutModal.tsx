@@ -23,6 +23,7 @@ import {
   generateOrderId
 } from '../utils/cartCalculations';
 import { validateEmail } from '../utils/authUtils';
+import { sendOrderConfirmationEmail } from '../utils/emailService';
 import {
   calculatePointsEarned,
   calculatePointsValuePKR,
@@ -138,6 +139,9 @@ export const CheckoutModal: React.FC = () => {
       address: address.trim(),
       postalCode: postalCode.trim(),
       paymentMethod,
+      status: 'pending',
+      loyaltyPointsEarned: pointsEarned,
+      loyaltyPointsRedeemed: useLoyaltyPoints ? maxRedeemablePoints : 0,
       notes: notes.trim(),
       items: [...cart],
       totals: {
@@ -150,6 +154,19 @@ export const CheckoutModal: React.FC = () => {
 
     addOrderToHistory(orderData);
     completeOrder(orderData);
+
+    // Dispatch real email to customer inbox
+    sendOrderConfirmationEmail(orderData).then((res) => {
+      if (res.success) {
+        if (res.warning) {
+          triggerToast(`Order confirmed! Invoice prepared for ${orderData.email}`, 'info');
+        } else {
+          triggerToast(`Invoice dispatched directly to ${orderData.email}`, 'success');
+        }
+      } else {
+        triggerToast(`Order confirmed! Invoice prepared for ${orderData.email}`, 'info');
+      }
+    });
   };
 
   return (

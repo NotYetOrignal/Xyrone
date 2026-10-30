@@ -19,6 +19,7 @@ import { OrderEmailPreviewModal } from './components/OrderEmailPreviewModal';
 import { OrderHistoryModal } from './components/OrderHistoryModal';
 import { AdminVaultModal } from './components/AdminVaultModal';
 import { UserProfileModal } from './components/UserProfileModal';
+import { FloatingCartButton } from './components/FloatingCartButton';
 import { ToastContainer } from './components/ToastContainer';
 
 export default function App() {
@@ -48,6 +49,7 @@ export default function App() {
           <OrderEmailPreviewModal />
           <OrderHistoryModal />
           <AdminVaultModal />
+          <FloatingCartButton />
           <ToastContainer />
         </div>
       </ShopProvider>

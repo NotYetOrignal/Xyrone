@@ -18,12 +18,17 @@ import {
 import { auth, db, googleProvider, handleFirestoreError, OperationType } from '../firebase';
 import { CompletedOrder } from './ShopContext';
 import { isAuthorizedAdmin } from '../utils/adminAuth';
-import { LoyaltyTier, calculateTier } from '../utils/loyaltyUtils';
+import {
+  LoyaltyTier,
+  calculateTier,
+  calculatePendingPoints
+} from '../utils/loyaltyUtils';
 
 export interface LoyaltyTransaction {
   id: string;
   userId: string;
-  type: 'earn' | 'redeem' | 'welcome_bonus';
+  type: 'earn' | 'redeem' | 'welcome_bonus' | 'reversal';
+  status: 'pending' | 'confirmed' | 'cancelled';
   points: number;
   orderId?: string;
   description: string;
@@ -63,8 +68,12 @@ interface AuthContextType {
   
   // Loyalty Points Management
   loyaltyTransactions: LoyaltyTransaction[];
+  pendingLoyaltyPoints: number;
   awardLoyaltyPoints: (points: number, orderId: string, description: string) => Promise<void>;
   redeemLoyaltyPoints: (points: number, orderId: string, description: string) => Promise<{ success: boolean; message: string }>;
+  cancelOrderAndReversePoints: (orderId: string) => Promise<{ success: boolean; message: string }>;
+  confirmOrderPoints: (orderId: string) => Promise<void>;
+  updateOrderStatus: (orderId: string, status: 'pending' | 'confirmed' | 'dispatched' | 'delivered' | 'cancelled') => Promise<void>;
   updateProfileDetails: (details: Partial<UserAccount>) => Promise<void>;
   
   // Modals
@@ -238,6 +247,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
               id: `tx-welcome-${Date.now()}`,
               userId: fbUser.uid,
               type: 'welcome_bonus',
+              status: 'confirmed',
               points: 100,
               description: '✨ Welcome Gift: 100 Xyrone Circle Loyalty Points',
               timestamp: new Date().toISOString()
@@ -431,26 +441,68 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     }
   };
 
-  // Award Loyalty Points after purchase
+  // Calculate pending points
+  const pendingLoyaltyPoints = calculatePendingPoints(loyaltyTransactions);
+
+  // Award Loyalty Points after purchase (Pending verification to eliminate instant loopholes)
   const awardLoyaltyPoints = async (points: number, orderId: string, description: string) => {
     if (points <= 0) return;
-    const newBalance = (user?.loyaltyPoints || 0) + points;
-    const newLifetime = (user?.lifetimePoints || 0) + points;
-    const newTier = calculateTier(newLifetime);
+
+    // Exploit Prevention: Check if this orderId already has an active point award
+    const alreadyProcessed = loyaltyTransactions.some(
+      (tx) => tx.orderId === orderId && (tx.type === 'earn' || tx.type === 'reversal')
+    );
+    if (alreadyProcessed) {
+      console.warn(`Loyalty points already recorded for order #${orderId}`);
+      return;
+    }
 
     const tx: LoyaltyTransaction = {
       id: `tx-earn-${Date.now()}`,
       userId: user?.uid || 'guest',
       type: 'earn',
+      status: 'pending',
       points,
       orderId,
-      description: description || `Points earned from Order #${orderId}`,
+      description: description || `Points pending verification on Order #${orderId}`,
       timestamp: new Date().toISOString()
     };
 
     setLoyaltyTransactions((prev) => [tx, ...prev]);
 
+    if (firebaseUser?.uid) {
+      try {
+        const txRef = doc(db, 'users', firebaseUser.uid, 'loyaltyTransactions', tx.id);
+        await setDoc(txRef, tx);
+      } catch (err) {
+        console.warn('Firestore loyalty point update notice:', err);
+      }
+    }
+  };
+
+  // Confirm pending order points upon dispatch/delivery
+  const confirmOrderPoints = async (orderId: string) => {
+    const earnTx = loyaltyTransactions.find(
+      (tx) => tx.orderId === orderId && tx.type === 'earn' && tx.status === 'pending'
+    );
+    if (!earnTx) return;
+
+    const updatedTx: LoyaltyTransaction = {
+      ...earnTx,
+      status: 'confirmed',
+      description: earnTx.description.replace('pending verification', 'confirmed')
+    };
+
+    const newTransactions = loyaltyTransactions.map((tx) =>
+      tx.id === earnTx.id ? updatedTx : tx
+    );
+    setLoyaltyTransactions(newTransactions);
+
     if (user) {
+      const newBalance = user.loyaltyPoints + earnTx.points;
+      const newLifetime = user.lifetimePoints + earnTx.points;
+      const newTier = calculateTier(newLifetime);
+
       const updatedUser: UserAccount = {
         ...user,
         loyaltyPoints: newBalance,
@@ -470,11 +522,162 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
             updatedAt: new Date().toISOString()
           });
 
-          const txRef = doc(db, 'users', firebaseUser.uid, 'loyaltyTransactions', tx.id);
-          await setDoc(txRef, tx);
+          const txRef = doc(db, 'users', firebaseUser.uid, 'loyaltyTransactions', earnTx.id);
+          await updateDoc(txRef, { status: 'confirmed' });
         } catch (err) {
-          console.warn('Firestore loyalty point update notice:', err);
+          console.warn('Firestore loyalty point confirmation notice:', err);
         }
+      }
+    }
+  };
+
+  // Cancel order & reverse all loyalty points earned and refund redeemed points
+  const cancelOrderAndReversePoints = async (
+    orderId: string
+  ): Promise<{ success: boolean; message: string }> => {
+    const earnTx = loyaltyTransactions.find(
+      (tx) => tx.orderId === orderId && tx.type === 'earn' && tx.status !== 'cancelled'
+    );
+    const redeemTx = loyaltyTransactions.find(
+      (tx) => tx.orderId === orderId && tx.type === 'redeem'
+    );
+
+    let pointsDeducted = 0;
+    let pointsRefunded = 0;
+    const newTxsToAdd: LoyaltyTransaction[] = [];
+
+    // Reverse earned points
+    if (earnTx) {
+      pointsDeducted = earnTx.points;
+      const reversalTx: LoyaltyTransaction = {
+        id: `tx-rev-${Date.now()}`,
+        userId: user?.uid || 'guest',
+        type: 'reversal',
+        status: 'confirmed',
+        points: -pointsDeducted,
+        orderId,
+        description: `Reversal of ${pointsDeducted} points from Cancelled Order #${orderId}`,
+        timestamp: new Date().toISOString()
+      };
+      newTxsToAdd.push(reversalTx);
+    }
+
+    // Refund redeemed points
+    if (redeemTx && Math.abs(redeemTx.points) > 0) {
+      pointsRefunded = Math.abs(redeemTx.points);
+      const refundTx: LoyaltyTransaction = {
+        id: `tx-ref-${Date.now()}`,
+        userId: user?.uid || 'guest',
+        type: 'reversal',
+        status: 'confirmed',
+        points: pointsRefunded,
+        orderId,
+        description: `Refund of ${pointsRefunded} redeemed points from Cancelled Order #${orderId}`,
+        timestamp: new Date().toISOString()
+      };
+      newTxsToAdd.push(refundTx);
+    }
+
+    // Mark original earn transaction as cancelled in ledger
+    const updatedLedger = loyaltyTransactions.map((tx) => {
+      if (tx.orderId === orderId && tx.type === 'earn') {
+        return { ...tx, status: 'cancelled' as const };
+      }
+      return tx;
+    });
+
+    setLoyaltyTransactions([...newTxsToAdd, ...updatedLedger]);
+
+    if (user) {
+      const netAdjustment = pointsRefunded - (earnTx?.status === 'confirmed' ? pointsDeducted : 0);
+      const newBalance = Math.max(0, user.loyaltyPoints + netAdjustment);
+      const newLifetime = Math.max(100, user.lifetimePoints - (earnTx?.status === 'confirmed' ? pointsDeducted : 0));
+      const newTier = calculateTier(newLifetime);
+
+      const updatedUser: UserAccount = {
+        ...user,
+        loyaltyPoints: newBalance,
+        lifetimePoints: newLifetime,
+        tier: newTier,
+        updatedAt: new Date().toISOString()
+      };
+      setUser(updatedUser);
+
+      if (firebaseUser?.uid) {
+        try {
+          const userDocRef = doc(db, 'users', firebaseUser.uid);
+          await updateDoc(userDocRef, {
+            loyaltyPoints: newBalance,
+            lifetimePoints: newLifetime,
+            tier: newTier,
+            updatedAt: new Date().toISOString()
+          });
+
+          for (const tx of newTxsToAdd) {
+            const txRef = doc(db, 'users', firebaseUser.uid, 'loyaltyTransactions', tx.id);
+            await setDoc(txRef, tx);
+          }
+
+          if (earnTx) {
+            const earnRef = doc(db, 'users', firebaseUser.uid, 'loyaltyTransactions', earnTx.id);
+            await updateDoc(earnRef, { status: 'cancelled' });
+          }
+        } catch (err) {
+          console.warn('Firestore points reversal sync notice:', err);
+        }
+      }
+    }
+
+    // Update order status in userOrders and Firestore
+    setUserOrders((prev) =>
+      prev.map((ord) => (ord.orderId === orderId ? { ...ord, status: 'cancelled' } : ord))
+    );
+
+    if (firebaseUser?.uid) {
+      try {
+        const orderDocRef = doc(db, 'orders', orderId);
+        await updateDoc(orderDocRef, {
+          status: 'cancelled',
+          updatedAt: new Date().toISOString()
+        });
+      } catch (err) {
+        console.warn('Could not update order status in Firestore:', err);
+      }
+    }
+
+    return {
+      success: true,
+      message: `Order #${orderId} cancelled. Loyalty points reversed successfully.`
+    };
+  };
+
+  // Update order fulfillment status (for admin)
+  const updateOrderStatus = async (
+    orderId: string,
+    status: 'pending' | 'confirmed' | 'dispatched' | 'delivered' | 'cancelled'
+  ) => {
+    if (status === 'cancelled') {
+      await cancelOrderAndReversePoints(orderId);
+      return;
+    }
+
+    if (status === 'delivered') {
+      await confirmOrderPoints(orderId);
+    }
+
+    setUserOrders((prev) =>
+      prev.map((ord) => (ord.orderId === orderId ? { ...ord, status } : ord))
+    );
+
+    if (firebaseUser?.uid) {
+      try {
+        const orderDocRef = doc(db, 'orders', orderId);
+        await updateDoc(orderDocRef, {
+          status,
+          updatedAt: new Date().toISOString()
+        });
+      } catch (err) {
+        console.warn('Firestore order status update notice:', err);
       }
     }
   };
@@ -494,6 +697,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
       id: `tx-redeem-${Date.now()}`,
       userId: user.uid,
       type: 'redeem',
+      status: 'confirmed',
       points: -points,
       orderId,
       description: description || `Redeemed ${points} points on Order #${orderId}`,
@@ -573,8 +777,12 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
         login,
         logout,
         loyaltyTransactions,
+        pendingLoyaltyPoints,
         awardLoyaltyPoints,
         redeemLoyaltyPoints,
+        cancelOrderAndReversePoints,
+        confirmOrderPoints,
+        updateOrderStatus,
         updateProfileDetails,
         isAuthModalOpen,
         authModalMode,

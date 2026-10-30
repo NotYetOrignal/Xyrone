@@ -54,7 +54,14 @@ export const AdminVaultModal: React.FC = () => {
     triggerToast
   } = useShop();
 
-  const { user, userOrders, openEmailPreview } = useAuth();
+  const {
+    user,
+    userOrders,
+    openEmailPreview,
+    updateOrderStatus,
+    confirmOrderPoints,
+    cancelOrderAndReversePoints
+  } = useAuth();
 
   const [activeTab, setActiveTab] = useState<'catalog' | 'coupons' | 'settings' | 'orders'>('catalog');
   const [searchTerm, setSearchTerm] = useState('');
@@ -983,9 +990,16 @@ export const AdminVaultModal: React.FC = () => {
           {/* TAB 4: CUSTOMER ORDERS */}
           {activeTab === 'orders' && (
             <div className="space-y-4">
-              <h2 className="text-xs font-mono uppercase tracking-[0.2em] text-zinc-400">
-                Customer Orders & Dispatched Invoices ({userOrders.length})
-              </h2>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 className="text-xs font-mono uppercase tracking-[0.2em] text-zinc-400">
+                    Customer Orders & Fulfillment Console ({userOrders.length})
+                  </h2>
+                  <p className="text-[11px] text-zinc-500 mt-0.5">
+                    Managing order status automatically synchronizes VIP customer loyalty rewards.
+                  </p>
+                </div>
+              </div>
 
               {userOrders.length === 0 ? (
                 <div className="py-16 text-center bg-zinc-900/40 border border-zinc-800 rounded-xl p-8">
@@ -997,47 +1011,121 @@ export const AdminVaultModal: React.FC = () => {
                 </div>
               ) : (
                 <div className="space-y-3">
-                  {userOrders.map((order) => (
-                    <div
-                      key={order.orderId}
-                      className="p-4 bg-zinc-900/60 border border-zinc-800 rounded-xl flex flex-col md:flex-row md:items-center justify-between gap-4"
-                    >
-                      <div className="space-y-1">
-                        <div className="flex items-center gap-2">
-                          <span className="font-mono font-bold text-amber-300 text-sm">
-                            {order.orderId}
-                          </span>
-                          <span className="text-xs text-zinc-400 font-mono">
-                            {new Date(order.timestamp).toLocaleString('en-PK')}
-                          </span>
-                        </div>
-                        <p className="text-xs font-semibold text-white">
-                          {order.fullName} · {order.phone} ({order.city})
-                        </p>
-                        <p className="text-[11px] text-zinc-400">
-                          {order.address} · Method:{' '}
-                          <span className="text-emerald-400 uppercase font-mono">
-                            {order.paymentMethod}
-                          </span>
-                        </p>
-                        <p className="text-xs text-zinc-300 mt-1">
-                          Items: {order.items.map((i) => `${i.quantity}x ${i.name}`).join(', ')}
-                        </p>
-                      </div>
+                  {userOrders.map((order) => {
+                    const status = order.status || 'pending';
+                    return (
+                      <div
+                        key={order.orderId}
+                        className={`p-4 rounded-xl border flex flex-col lg:flex-row lg:items-center justify-between gap-4 transition-colors ${
+                          status === 'cancelled'
+                            ? 'bg-zinc-950/60 border-zinc-800/60 opacity-80'
+                            : 'bg-zinc-900/60 border-zinc-800'
+                        }`}
+                      >
+                        <div className="space-y-1.5 flex-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="font-mono font-bold text-amber-300 text-sm">
+                              {order.orderId}
+                            </span>
+                            <span className="text-xs text-zinc-400 font-mono">
+                              {new Date(order.timestamp).toLocaleString('en-PK', {
+                                dateStyle: 'medium',
+                                timeStyle: 'short'
+                              })}
+                            </span>
+                            {/* Status badge */}
+                            <span
+                              className={`px-2 py-0.5 rounded text-[10px] font-mono uppercase border ${
+                                status === 'delivered'
+                                  ? 'bg-emerald-500/10 text-emerald-300 border-emerald-500/30'
+                                  : status === 'cancelled'
+                                  ? 'bg-rose-500/10 text-rose-400 border-rose-500/30'
+                                  : status === 'dispatched'
+                                  ? 'bg-purple-500/10 text-purple-300 border-purple-500/30'
+                                  : status === 'confirmed'
+                                  ? 'bg-blue-500/10 text-blue-300 border-blue-500/30'
+                                  : 'bg-amber-500/10 text-amber-300 border-amber-500/30'
+                              }`}
+                            >
+                              {status === 'pending' ? 'Pending Verification' : status}
+                            </span>
+                          </div>
 
-                      <div className="flex items-center gap-3 shrink-0">
-                        <span className="text-base font-bold text-amber-300 font-mono tabular-nums">
-                          {formatPKR(order.totals.finalTotal)}
-                        </span>
-                        <button
-                          onClick={() => openEmailPreview(order)}
-                          className="px-3 py-1.5 bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-xs rounded-lg transition-colors"
-                        >
-                          View Email Invoice
-                        </button>
+                          <p className="text-xs font-semibold text-white">
+                            {order.fullName} · {order.phone} ({order.city})
+                          </p>
+                          <p className="text-[11px] text-zinc-400">
+                            {order.address} · Method:{' '}
+                            <span className="text-emerald-400 uppercase font-mono">
+                              {order.paymentMethod}
+                            </span>
+                          </p>
+                          <p className="text-xs text-zinc-300">
+                            Items: {order.items.map((i) => `${i.quantity}x ${i.name}`).join(', ')}
+                          </p>
+
+                          {/* Points Summary */}
+                          <div className="flex items-center gap-3 text-[11px] font-mono pt-0.5">
+                            {order.loyaltyPointsEarned ? (
+                              <span className={status === 'cancelled' ? 'line-through text-zinc-500' : 'text-amber-300'}>
+                                Points Earned: +{order.loyaltyPointsEarned} pts {status === 'delivered' ? '(Confirmed)' : status === 'cancelled' ? '(Revoked)' : '(Pending)'}
+                              </span>
+                            ) : null}
+                            {order.loyaltyPointsRedeemed ? (
+                              <span className={status === 'cancelled' ? 'text-emerald-400' : 'text-rose-400'}>
+                                Points Redeemed: {status === 'cancelled' ? 'Refunded' : `-${order.loyaltyPointsRedeemed} pts`}
+                              </span>
+                            ) : null}
+                          </div>
+                        </div>
+
+                        {/* Order Management Actions & Status Select */}
+                        <div className="flex flex-col sm:flex-row lg:flex-col items-start sm:items-center lg:items-end justify-between gap-3 shrink-0 pt-2 lg:pt-0 border-t lg:border-t-0 border-zinc-800">
+                          <span className="text-base font-bold text-amber-300 font-mono tabular-nums">
+                            {formatPKR(order.totals.finalTotal)}
+                          </span>
+
+                          <div className="flex flex-wrap items-center gap-2">
+                            {/* Fulfillment Selector */}
+                            <select
+                              value={status}
+                              onChange={async (e) => {
+                                const newStatus = e.target.value as 'pending' | 'confirmed' | 'dispatched' | 'delivered' | 'cancelled';
+                                if (newStatus === status) return;
+
+                                if (newStatus === 'delivered') {
+                                  await confirmOrderPoints(order.orderId);
+                                  triggerToast(`Order ${order.orderId} marked Delivered & points confirmed!`, 'success');
+                                } else if (newStatus === 'cancelled') {
+                                  await cancelOrderAndReversePoints(order.orderId);
+                                  triggerToast(`Order ${order.orderId} cancelled & points revoked`, 'warning');
+                                } else {
+                                  await updateOrderStatus(order.orderId, newStatus);
+                                  triggerToast(`Order status updated to ${newStatus}`, 'success');
+                                }
+                              }}
+                              className="bg-zinc-950 border border-zinc-700 hover:border-[#d4af37] text-zinc-200 text-xs rounded-lg px-2.5 py-1.5 focus:outline-none focus:border-[#d4af37] font-mono transition-colors"
+                            >
+                              <option value="pending">Status: Pending</option>
+                              <option value="confirmed">Status: Confirmed</option>
+                              <option value="dispatched">Status: Dispatched</option>
+                              <option value="delivered">Status: Delivered (Confirm Pts)</option>
+                              <option value="cancelled">Status: Cancelled (Revoke Pts)</option>
+                            </select>
+
+                            <button
+                              type="button"
+                              onClick={() => openEmailPreview(order)}
+                              className="px-3 py-1.5 bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-xs rounded-lg transition-colors flex items-center gap-1.5"
+                            >
+                              <Mail className="w-3.5 h-3.5 text-[#d4af37]" />
+                              <span>Invoice</span>
+                            </button>
+                          </div>
+                        </div>
                       </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               )}
             </div>

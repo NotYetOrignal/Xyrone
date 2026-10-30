@@ -11,6 +11,9 @@ export interface CompletedOrder {
   address: string;
   postalCode?: string;
   paymentMethod: 'cod' | 'bank_transfer' | 'easypaisa_jazzcash';
+  status?: 'pending' | 'confirmed' | 'dispatched' | 'delivered' | 'cancelled';
+  loyaltyPointsEarned?: number;
+  loyaltyPointsRedeemed?: number;
   notes?: string;
   items: CartItem[];
   totals: CartTotals;

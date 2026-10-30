@@ -118,3 +118,32 @@ export function calculateNextTierThreshold(lifetimePoints: number) {
     progressPercent: progress.progressPercent
   };
 }
+
+/**
+ * Calculates sum of pending points awaiting order dispatch/delivery
+ */
+export function calculatePendingPoints(transactions: { type: string; status?: string; points: number }[]): number {
+  if (!Array.isArray(transactions)) return 0;
+  return transactions
+    .filter((tx) => tx.type === 'earn' && tx.status === 'pending')
+    .reduce((sum, tx) => sum + Math.max(0, tx.points), 0);
+}
+
+/**
+ * Calculates net valid points preventing exploitation
+ */
+export function calculateSpendableBalance(
+  basePoints: number,
+  transactions: { type: string; status?: string; points: number }[]
+): number {
+  if (!Array.isArray(transactions) || transactions.length === 0) return Math.max(0, basePoints);
+  // Total confirmed points = welcome bonus + confirmed earn - redemptions - reversals
+  let balance = 0;
+  for (const tx of transactions) {
+    if (tx.status === 'cancelled') continue;
+    if (tx.type === 'welcome_bonus' || (tx.type === 'earn' && tx.status !== 'cancelled') || tx.type === 'redeem' || tx.type === 'reversal') {
+      balance += tx.points;
+    }
+  }
+  return Math.max(0, balance);
+}

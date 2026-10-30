@@ -34,6 +34,7 @@ export const UserProfileModal: React.FC = () => {
     isProfileModalOpen,
     closeProfileModal,
     loyaltyTransactions,
+    pendingLoyaltyPoints,
     redeemLoyaltyPoints,
     updateProfileDetails,
     openOrderHistory,
@@ -203,14 +204,27 @@ export const UserProfileModal: React.FC = () => {
                       <Sparkles className="w-4 h-4" />
                       <span>Xyrone Circle Rewards</span>
                     </div>
-                    <div className="mt-2 flex items-baseline gap-2">
-                      <span className="text-3xl sm:text-4xl font-serif font-bold text-white tracking-tight tabular-nums">
-                        {user.loyaltyPoints}
-                      </span>
-                      <span className="text-xs uppercase font-mono tracking-widest text-[#d4af37]">Points Available</span>
+                    <div className="mt-2 flex flex-wrap items-baseline gap-3">
+                      <div>
+                        <span className="text-3xl sm:text-4xl font-serif font-bold text-white tracking-tight tabular-nums">
+                          {user.loyaltyPoints}
+                        </span>
+                        <span className="ml-1.5 text-xs uppercase font-mono tracking-widest text-[#d4af37]">Available</span>
+                      </div>
+                      {pendingLoyaltyPoints > 0 && (
+                        <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-amber-500/10 border border-amber-500/30 text-amber-300 font-mono text-xs">
+                          <span className="w-1.5 h-1.5 rounded-full bg-amber-400 animate-pulse" />
+                          <span>+{pendingLoyaltyPoints} Pending</span>
+                        </div>
+                      )}
                     </div>
                     <p className="text-xs text-zinc-400 mt-1">
                       Direct cash discount value: <strong className="text-amber-300 font-mono font-semibold">{formatPKR(pointsValue)}</strong>
+                      {pendingLoyaltyPoints > 0 && (
+                        <span className="block text-[11px] text-amber-400/90 mt-0.5 font-mono">
+                          ({pendingLoyaltyPoints} points pending verification from recent orders)
+                        </span>
+                      )}
                     </p>
                   </div>
 
@@ -220,7 +234,7 @@ export const UserProfileModal: React.FC = () => {
                       {currentMultiplier}x Points on Purchases
                     </span>
                     <p className="text-[10px] text-zinc-500 mt-1">
-                      Earn 1 pt per PKR 50 spent
+                      Earn 1 pt per PKR 50 spent · Verified upon delivery
                     </p>
                   </div>
                 </div>
@@ -461,15 +475,46 @@ export const UserProfileModal: React.FC = () => {
                       <div className="flex items-center gap-3">
                         <div
                           className={`w-7 h-7 rounded-full flex items-center justify-center shrink-0 ${
-                            tx.points > 0
+                            tx.status === 'cancelled'
+                              ? 'bg-zinc-900 border border-zinc-700 text-zinc-500'
+                              : tx.type === 'reversal'
+                              ? 'bg-rose-950 border border-rose-700/60 text-rose-400'
+                              : tx.status === 'pending'
+                              ? 'bg-amber-950/60 border border-amber-500/40 text-amber-300'
+                              : tx.points > 0
                               ? 'bg-emerald-950 border border-emerald-700/60 text-emerald-400'
                               : 'bg-rose-950 border border-rose-700/60 text-rose-400'
                           }`}
                         >
-                          {tx.points > 0 ? <TrendingUp className="w-3.5 h-3.5" /> : <Gift className="w-3.5 h-3.5" />}
+                          {tx.status === 'cancelled' ? (
+                            <Clock className="w-3.5 h-3.5" />
+                          ) : tx.points > 0 ? (
+                            <TrendingUp className="w-3.5 h-3.5" />
+                          ) : (
+                            <Gift className="w-3.5 h-3.5" />
+                          )}
                         </div>
                         <div>
-                          <p className="font-semibold text-zinc-200">{tx.description}</p>
+                          <div className="flex items-center gap-2">
+                            <p className={`font-semibold ${tx.status === 'cancelled' ? 'line-through text-zinc-500' : 'text-zinc-200'}`}>
+                              {tx.description}
+                            </p>
+                            {tx.status === 'pending' && (
+                              <span className="px-1.5 py-0.5 rounded text-[9px] font-mono uppercase bg-amber-500/10 text-amber-300 border border-amber-500/30">
+                                Pending Verification
+                              </span>
+                            )}
+                            {tx.status === 'cancelled' && (
+                              <span className="px-1.5 py-0.5 rounded text-[9px] font-mono uppercase bg-zinc-800 text-zinc-400 border border-zinc-700">
+                                Cancelled
+                              </span>
+                            )}
+                            {tx.type === 'reversal' && (
+                              <span className="px-1.5 py-0.5 rounded text-[9px] font-mono uppercase bg-rose-500/10 text-rose-400 border border-rose-500/30">
+                                Points Revoked
+                              </span>
+                            )}
+                          </div>
                           <p className="text-[10px] text-zinc-500 font-mono">
                             {new Date(tx.timestamp).toLocaleString('en-PK', {
                               dateStyle: 'medium',
@@ -482,7 +527,11 @@ export const UserProfileModal: React.FC = () => {
                       <div className="text-right shrink-0">
                         <span
                           className={`font-mono font-bold text-xs ${
-                            tx.points > 0 ? 'text-emerald-400' : 'text-rose-400'
+                            tx.status === 'cancelled'
+                              ? 'text-zinc-500 line-through'
+                              : tx.points > 0
+                              ? 'text-emerald-400'
+                              : 'text-rose-400'
                           }`}
                         >
                           {tx.points > 0 ? `+${tx.points}` : tx.points} PTS

@@ -5,7 +5,9 @@ import {
   getNextTierProgress,
   calculatePointsEarned,
   calculatePointsDiscount,
-  getMaxRedeemablePoints
+  getMaxRedeemablePoints,
+  calculatePendingPoints,
+  calculateSpendableBalance
 } from './loyaltyUtils';
 
 test('calculateTier assigns correct tier based on lifetime points', () => {
@@ -64,3 +66,30 @@ test('getMaxRedeemablePoints caps redemption to 50% order value and rounds in st
   // User has only 30 points -> below 50 minimum
   assert.equal(getMaxRedeemablePoints(30, 5000), 0);
 });
+
+test('calculatePendingPoints correctly sums only pending earn transactions', () => {
+  const transactions = [
+    { type: 'welcome_bonus', status: 'confirmed', points: 100 },
+    { type: 'earn', status: 'pending', points: 150 },
+    { type: 'earn', status: 'pending', points: 75 },
+    { type: 'earn', status: 'confirmed', points: 200 },
+    { type: 'earn', status: 'cancelled', points: 120 },
+    { type: 'redeem', status: 'confirmed', points: -100 }
+  ];
+
+  // Pending earn: 150 + 75 = 225
+  assert.equal(calculatePendingPoints(transactions), 225);
+});
+
+test('calculateSpendableBalance excludes cancelled orders and deducts reversals', () => {
+  const transactions = [
+    { type: 'welcome_bonus', status: 'confirmed', points: 100 },
+    { type: 'earn', status: 'confirmed', points: 150 },
+    { type: 'earn', status: 'cancelled', points: 200 }, // Ignored!
+    { type: 'reversal', status: 'confirmed', points: -50 } // Revoked
+  ];
+
+  // 100 + 150 - 50 = 200
+  assert.equal(calculateSpendableBalance(0, transactions), 200);
+});
+
